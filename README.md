@@ -1,30 +1,34 @@
-# SauceDemo E2E suite (Playwright + TypeScript)
+#  E2E suite using Playwright + TypeScript
 
-E2E tests for https://www.saucedemo.com covering login/logout, catalogue, cart, checkout and the special user accounts.
+Automated end-to-end test suite for SauceDemo covering authentication, product catalogue, cart operations, checkout flows, and edge-case user behaviors.
 
-## Prerequisites
+# Prerequisites
 
-- Node.js 18 or newer (developed on Node 22)
-- Install dependencies and browsers:
+Node.js: v18 or newer (developed and verified on Node v22)
 
-```bash
+# Setup:
+```
 npm install
 npx playwright install --with-deps
 ```
 
-## Run
+# Running Tests
 
-All tests (Chromium + Firefox, parallel):
-
-```bash
+Run the full suite (Chromium & Firefox in parallel)
+```
 npx playwright test
 ```
 
-Expected output: a `setup` test that logs in once, followed by the specs on both browsers, ending with a line like `NN passed`. A few `console.log` lines show the measured performance timing.
+# Expected output:
+ Running 53 tests using 6 workers
 
-Single file, single test, single browser:
+  ok  1 [setup] › tests\auth.setup.ts:6:1 › authenticate as standard_user (14.4s)
+...
+  53 passed (2.4m)
 
-```bash
+# Run specific tests
+
+```
 npx playwright test tests/cart.spec.ts
 npx playwright test -g "adding items updates the badge"
 npx playwright test --project=chromium
@@ -35,7 +39,7 @@ Set `CI=1` to enable `retries: 1` and a lower worker count.
 ## Reports and artifacts
 
 ```bash
-npx playwright show-report      # opens the HTML report (playwright-report/)
+npx playwright show-report      # opens the HTML report generated in playwright-report/
 ```
 
 Screenshots of failing tests (`screenshot: 'only-on-failure'`) and traces are written to `test-results/`.
@@ -51,22 +55,35 @@ Screenshots of failing tests (`screenshot: 'only-on-failure'`) and traces are wr
 
 ## Design decisions
 
-Page Objects (`pages/`) expose locators and intent-level actions only; assertions stay in the specs. They are injected through a custom fixture (`fixtures/index.ts`, `test.extend`), so tests never construct them by hand. Authentication happens once in a `setup` project and the session cookie is saved with `storageState`; Chromium and Firefox both depend on it. Auth tests opt out of that state with `test.use(loggedOut)`. Isolation comes from SauceDemo itself: the cart lives in browser storage, and Playwright gives every test a fresh context, so tests share nothing and `fullyParallel: true` is safe. Trade-offs: the shared `standard_user` cookie is read-only for tests, and `error_user` is intermittent by design, so that test asserts invariants and records the outcome instead of asserting the bug. Selectors were checked manually against the live site (see below).
+Page Objects (pages/) encapsulate data-test locators and intent-level user actions, keeping all assertions strictly inside spec files. Page objects are injected via a custom Playwright fixture (fixtures/index.ts using test.extend), eliminating manual instantiation across tests. Authentication runs once in a setup project that persists session cookies via storageState for both Chromium and Firefox workers, while auth specs opt out using a loggedOut fixture override. Test isolation relies on Playwright creating a fresh BrowserContext per test alongside SauceDemo's client-side browser storage, making fullyParallel: true completely safe. Given the time constraint, I prioritized deterministic E2E coverage and resilient handling for error_user (asserting invariants and logging intermittent checkout errors) over pixel-diff visual testing. All selectors and error strings were manually verified against the live application rather than trusted blindly from LLM output
 
 ## Onboarding a Junior Engineer
 
-I would start with a 30-minute walkthrough: run the suite, open the HTML report, then trace one test from spec to fixture to Page Object so they see where each responsibility lives. Their first task would be small and safe: add one test using existing Page Objects and a pull request reviewed against a short checklist (no fixed sleeps, locators only in Page Objects, assertions only in specs, descriptive test names). Documentation I would add: a CONTRIBUTING file with that checklist, a one-page map of the folders, a table of the test users and what each is for, and notes on debugging with `--ui`, `--debug` and the trace viewer. To prevent data pollution in a shared public environment like SauceDemo, tests never depend on server state: SauceDemo keeps cart and session in the browser, so each test gets a fresh context and cleans up by being discarded. I would forbid tests that rely on data from another test, keep credentials and constants in one file, never use real personal data in forms (the suite uses fake names and zip codes), and run `fullyParallel` only on tests that share no state. For apps with a real backend I would add per-test unique data (timestamped names), API cleanup in fixtures and a dedicated test tenant.
+I would start with a 30-minute walkthrough: run the suite locally, inspect the HTML report, and trace a single test from the spec through the custom fixture down to the Page Object so they understand where each responsibility lives. Their first task would be small and low-risk—such as adding a sorting edge-case test using existing Page Objects—reviewed via pull request against a clear checklist (no waitForTimeout calls, locators strictly inside Page Objects, assertions only in specs, and behavior-focused test names).
+
+To support self-service onboarding, I would add a CONTRIBUTING.md containing that PR checklist, a one-page architecture diagram mapping setup → storageState → workers, a reference table of SauceDemo test accounts, and a quick debugging guide covering --ui, --debug, and the Trace Viewer.
+
+To prevent test data pollution in a shared public environment like SauceDemo, tests never rely on persistent server state; because SauceDemo stores cart and session data in browser storage, Playwright's isolated BrowserContext per test guarantees a clean slate on every run. I would enforce strict rules against cross-test dependencies, centralize test constants in fixtures/test-data.ts, and prohibit real personal data in checkout forms. For applications backed by a shared database, I would extend this pattern with timestamped test entities, API-level teardown hooks in fixtures, and a dedicated staging tenant.
 
 ## Verification and limitations
 
-I explored the live site manually (error messages, `data-test` ids, sort values, totals, `problem_user` images, `error_user` checkout, ~5s `performance_glitch_user` delay) and aligned the tests with what I saw. Next steps if I had more time: visual assertions for `problem_user`, a GitHub Actions workflow, and Allure reporting.
+I manually inspected the live DOM (data-test attributes, exact validation messages, cart totals, problem_user broken image sources, error_user form behavior, and the ~5s performance_glitch_user delay) to validate and correct the initial LLM-generated code. See llm-prompts.md for the prompt log and manual adjustments made.
+
+If I had more time, I would add:
+
+Automated visual regression or broken-image assertions (naturalWidth === 0) specifically targeting problem_user.
+
+A GitHub Actions CI workflow running the suite on pull requests and uploading playwright-report/ as an artifact.
+
+Allure reporting integration alongside the native HTML reporter for historical trend tracking.
 
 ## Project layout
 
 ```
-playwright.config.ts
-pages/       LoginPage, InventoryPage, CartPage, CheckoutPage
-fixtures/    index.ts (test.extend), test-data.ts
-tests/       auth.setup.ts, auth/catalog/cart/checkout/special-users specs
-llm-prompts.md
+├── playwright.config.ts   # Browser projects, timeouts, retries, and reporter config
+├── pages/                 # Page Object Models (Login, Inventory, Cart, Checkout)
+├── fixtures/              # Custom test.extend fixtures and centralized test data
+├── tests/                 # Auth setup and feature E2E specs
+└── llm-prompts.md         # Log of LLM prompts and manual engineering refinements
+
 ```
